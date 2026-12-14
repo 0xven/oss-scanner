@@ -469,6 +469,9 @@ def write_all(fd, data):
         data = data[os.write(fd, data) :]
 
 
+RESIZE_POLL_INTERVAL = 0.25  # seconds between /mnt/job/winsize polls during active I/O
+
+
 def resize(terminal, seen):
     """Apply the size in /mnt/job/winsize to the shell's terminal if it changed. Return the text read."""
     try:
@@ -505,10 +508,14 @@ def in_machine(built, line="/dev/ttyS1"):
         container = ["--rm", "-it", "--init", "--privileged", "--network", "host", "-w", "/src", "-e", "TERM"]
         os.execvp("docker", ["docker", "run", *container, built, "bash"])
     seen = resize(terminal, None)
+    last_resize = time.monotonic()
     pathlib.Path("/mnt/job/shell.ready").touch()
     while True:
         ready, _, _ = select.select([terminal, wire], [], [], 1.0)
-        seen = resize(terminal, seen)
+        now = time.monotonic()
+        if not ready or now - last_resize >= RESIZE_POLL_INTERVAL:
+            seen = resize(terminal, seen)
+            last_resize = now
         if terminal in ready:
             try:
                 data = os.read(terminal, 65536)
